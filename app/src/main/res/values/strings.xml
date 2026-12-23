@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Currency</string>
+    <string name="widget_description">Quickly convert currencies right from your home screen with Material You dynamic colors.</string>
+    <string name="cd_swap_currencies">Swap currencies</string>
+    <string name="cd_refresh_rates">Refresh exchange rates</string>
+    <string name="cd_copy_result">Copy converted amount</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_search">Search currencies</string>
+</resources>
