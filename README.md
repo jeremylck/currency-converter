@@ -2,6 +2,12 @@
 
 A simple, no-frills Android 12+ currency converter built around a responsive **Material You** home screen widget.
 
+## Screenshots
+
+| Home Screen Widget | Companion App |
+| :---: | :---: |
+| <img src="docs/screenshots/widget.png" alt="Currency home screen widget showing JPY ¥1,000 = SGD S$8.05" width="420" /> | <img src="docs/screenshots/app.png" alt="Currency companion app Convert tab" width="240" /> |
+
 ---
 
 ## Features
