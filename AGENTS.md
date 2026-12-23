@@ -25,6 +25,6 @@ Minimal Android 12+ (`minSdk 31`, `targetSdk 35`) Kotlin + Jetpack Compose + Gla
 - Preserve unique `Intent.data` URIs (`currencywidget://widget/$widgetId/$mode`) in `WidgetActions.kt` and RemoteViews-only views in `res/layout/widget_preview.xml`.
 
 ## Repository & Preservation
-- Hosted privately at `jeremylck/currency-converter` (default branch `main`, initial release tag `v1.3`).
+- Hosted publicly at `jeremylck/currency-converter` (default branch `main`, initial release tag `v1.3`).
 - Store README screenshots in `docs/screenshots/` (`widget.png`, `app.png`) and embed them cleanly in `README.md`.
 - Keep `.kotlin/`, `/releases/`, and `*.apk` ignored in `.gitignore`; attach release APKs via GitHub Releases rather than committing them.
