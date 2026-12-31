@@ -1,10 +1,9 @@
 package com.currency.widget.data
 
 import android.content.Context
-import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.currency.widget.widget.CurrencyWidget
+import com.currency.widget.widget.updateAllCurrencyWidgets
 
 class RateRefreshWorker(
     appContext: Context,
@@ -15,7 +14,7 @@ class RateRefreshWorker(
         val repository = RatesRepository.getInstance(applicationContext)
         return when (repository.refresh(force = false)) {
             is RefreshOutcome.Updated -> {
-                CurrencyWidget().updateAll(applicationContext)
+                updateAllCurrencyWidgets(applicationContext)
                 Result.success()
             }
             is RefreshOutcome.SkippedFresh -> Result.success()

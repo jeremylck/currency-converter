@@ -13,10 +13,10 @@ A simple, no-frills Android 12+ currency converter built around a responsive **M
 ## Features
 
 - **Material You Dynamic Color**: Automatically adapts to your wallpaper palette and system light/dark mode, including a monochrome themed launcher icon on Android 13+.
-- **Responsive Home Screen Widget (`SizeMode.Exact`)**: Adapts cleanly across `2×1`, `2×2`, `3×1`, `4×1`, `4×2`, and `3×3` / `4×3+` grid sizes with concentric outer padding and width-aware font auto-sizing (`fitFontSp`) so long numbers fit without truncating.
+- **Responsive Home Screen Widgets (`SizeMode.Exact`)**: Choose **Currency (`4×1` default)** for a compact strip or **Currency (With Rate) (`4×2`)** with live unit rate and sync time — both freely resizable across `2×1`, `2×2`, `3×1`, `4×1`, `4×2`, and `3×3` / `4×3+` grid sizes with uniform concentric `12dp` outer padding (`28dp` outer / `16dp` inner corners) and width-aware font auto-sizing (`fitFontSp`).
 - **Direct Two-Way Widget Controls**:
-  - **Tap either amount card** (separated by a slim `=`) → opens a translucent Material You floating sheet with that side immediately focused and pre-selected, live two-way conversion, a **Swap (`⇄`)** button that updates both the sheet and widget, copy on both rows, and an inline math/tip bar (`+`, `−`, `×`, `÷`, `%`, `+10%`, `+15%`).
-  - **Tap either currency label** → opens a searchable picker across **160 ISO 4217 fiat currencies**.
+  - **Tap either amount card** (separated by a slim `=`) → opens a translucent Material You floating sheet with that side immediately focused and pre-selected, live two-way conversion, a **Swap (`⇄`)** button that updates both the sheet and widget, copy on both rows, tap-to-refresh rate status, auto-shrinking long inputs, and an inline math/tip bar (`+`, `−`, `×`, `÷`, `%`, `+10%`, `+15%`).
+  - **Tap either currency label** → opens a searchable picker across **160 ISO 4217 fiat currencies** with quick-tap **Recent** chips.
   - **Tap the status line** → manually refreshes exchange rates.
 - **Independent Multi-Widget State**: Place multiple widgets on your home screen, each remembering its own currency pair, amount, and last-edited side (cleaned up automatically when removed).
 - **Free Offline-Ready Exchange Rates**:
@@ -31,16 +31,16 @@ A simple, no-frills Android 12+ currency converter built around a responsive **M
 
 ## Installing on an Android Phone (Android 12+)
 
-### Option A: Install `Currency-v1.3.apk` directly on your phone
-1. Copy [`releases/Currency-v1.3.apk`](./releases/Currency-v1.3.apk) to your phone (or open it from your phone's **Files → Downloads** folder).
+### Option A: Install `Currency-v1.4.apk` directly on your phone
+1. Copy [`releases/Currency-v1.4.apk`](./releases/Currency-v1.4.apk) to your phone (or open it from your phone's **Files → Downloads** folder).
 2. Tap the `.apk` file. If prompted, allow installation from that source (e.g., **Files** or **Drive**) and tap **Install** *(if Play Protect shows an unrecognized-app prompt for a self-built APK, tap **More details → Install anyway**)*.
 3. Open **Currency** and tap **Add widget** on the **Widgets** tab (or long-press your home screen → **Widgets → Currency**).
 
-### Option B: Install via USB (`adb`)
-Enable **USB debugging** on your phone, connect via USB, and run:
+### Option B: Install via USB or Wireless ADB (`adb`)
+Enable **USB debugging** (or **Wireless debugging**) on your phone and run:
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r "releases\Currency-v1.3.apk"
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r --user 0 "releases\Currency-v1.4.apk"
 ```
 
 ---
@@ -98,7 +98,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 .\gradlew.bat testDebugUnitTest assembleDebug assembleRelease --no-daemon
 ```
 
-- **Build output**: R8-minified release build `app\build\outputs\apk\release\app-release.apk` (packaged in `releases\Currency-v1.3.apk`).
+- **Build output**: R8-minified release build `app\build\outputs\apk\release\app-release.apk` (packaged in `releases\Currency-v1.4.apk`).
 - **Unit test suites** (`app/src/test/kotlin/com/currency/widget/`, 28 tests total):
   - `AmountExpressionEvaluatorTest` (4 tests): inline arithmetic, operator precedence, parentheses, tip/tax `%`, trailing operators, divide-by-zero handling.
   - `CurrencyFormatterTest` (9 tests): input sanitization, standard & zero-decimal formatting, tiny non-zero decimals, compact thresholds, `fitFontSp` width/fontScale sizing, relative & static sync timestamps.

@@ -121,7 +121,7 @@ object ExchangeRateApi {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "CurrencyWidgetAndroid/1.3")
+            setRequestProperty("User-Agent", "CurrencyWidgetAndroid/1.4")
         }
         return try {
             val statusCode = connection.responseCode

@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class CurrencyWidgetReceiver : GlanceAppWidgetReceiver() {
+open class CurrencyWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CurrencyWidget()
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -25,4 +25,8 @@ class CurrencyWidgetReceiver : GlanceAppWidgetReceiver() {
             }
         }
     }
+}
+
+class CurrencyWidgetDetailedReceiver : CurrencyWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = CurrencyDetailedWidget()
 }

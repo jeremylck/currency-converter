@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.updateAll
 import com.currency.widget.data.RatesRepository
 import com.currency.widget.data.RefreshOutcome
 import com.currency.widget.ui.QuickInputActivity
@@ -46,7 +45,7 @@ class RefreshRatesAction : ActionCallback {
         parameters: ActionParameters,
     ) {
         val outcome = RatesRepository.getInstance(context).refresh(force = true)
-        CurrencyWidget().updateAll(context)
+        updateAllCurrencyWidgets(context)
         val message = when (outcome) {
             is RefreshOutcome.Updated -> "Exchange rates updated"
             is RefreshOutcome.SkippedFresh -> "Rates are up to date"

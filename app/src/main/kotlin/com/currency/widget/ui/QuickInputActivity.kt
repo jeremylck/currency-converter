@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,8 +69,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
 import com.currency.widget.R
 import com.currency.widget.data.ActiveSide
@@ -85,8 +85,9 @@ import com.currency.widget.domain.CurrencyInfo
 import com.currency.widget.ui.components.CurrencyPickerContent
 import com.currency.widget.ui.components.MathOperatorBar
 import com.currency.widget.ui.theme.CurrencyTheme
-import com.currency.widget.widget.CurrencyWidget
 import com.currency.widget.widget.WidgetActionKeys
+import com.currency.widget.widget.updateAllCurrencyWidgets
+import com.currency.widget.widget.updateCurrencyWidgetById
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -124,6 +125,8 @@ class QuickInputActivity : ComponentActivity() {
                 val nonce = launchNonce
                 val pair by stateStore.observeWidgetState(widgetId)
                     .collectAsState(initial = null)
+                val recentCodes by stateStore.observeRecentCurrencies()
+                    .collectAsState(initial = emptyList())
                 val rates by ratesRepo.snapshotFlow.collectAsState(
                     initial = RatesSnapshot(
                         rates = BundledFallbackRates.usdRates,
@@ -140,16 +143,21 @@ class QuickInputActivity : ComponentActivity() {
                         initialMode = initialMode,
                         launchNonce = nonce,
                         pair = loadedPair,
+                        recentCodes = recentCodes,
                         usdRates = rates.rates,
                         updatedAtMillis = rates.updatedAtMillis,
                         isFallback = rates.isFallback,
                         stateStore = stateStore,
+                        ratesRepo = ratesRepo,
                         onUpdateWidget = { updateTargetWidget(widgetId) },
                         onFlushPending = { rawToStore, side ->
                             flushScope.launch {
                                 stateStore.setAmount(widgetId, rawToStore, activeSide = side)
                                 updateTargetWidget(widgetId)
                             }
+                        },
+                        onShowToast = { msg ->
+                            Toast.makeText(this@QuickInputActivity, msg, Toast.LENGTH_SHORT).show()
                         },
                         onCopy = { text -> copyToClipboard(text) },
                         onDismiss = { finish() },
@@ -173,16 +181,10 @@ class QuickInputActivity : ComponentActivity() {
     }
 
     private suspend fun updateTargetWidget(widgetId: Int) {
-        val widget = CurrencyWidget()
         if (widgetId > 0) {
-            runCatching {
-                val gid = GlanceAppWidgetManager(applicationContext).getGlanceIdBy(widgetId)
-                widget.update(applicationContext, gid)
-            }.onFailure {
-                widget.updateAll(applicationContext)
-            }
+            updateCurrencyWidgetById(applicationContext, widgetId)
         } else {
-            widget.updateAll(applicationContext)
+            updateAllCurrencyWidgets(applicationContext)
         }
     }
 
@@ -202,18 +204,22 @@ private fun QuickInputOverlay(
     initialMode: String,
     launchNonce: Int,
     pair: PairState,
+    recentCodes: List<String>,
     usdRates: Map<String, Double>,
     updatedAtMillis: Long,
     isFallback: Boolean,
     stateStore: WidgetStateStore,
+    ratesRepo: RatesRepository,
     onUpdateWidget: suspend () -> Unit,
     onFlushPending: (String, ActiveSide) -> Unit,
+    onShowToast: (String) -> Unit,
     onCopy: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var persistJob by remember { mutableStateOf<Job?>(null) }
     var pendingPersist by remember { mutableStateOf<Pair<String, ActiveSide>?>(null) }
+    var isRefreshing by remember { mutableStateOf(false) }
     val launchedDirectlyInPicker = initialMode == WidgetActionKeys.MODE_PICK_FROM ||
         initialMode == WidgetActionKeys.MODE_PICK_TO
     var activeMode by remember(initialMode, launchNonce) { mutableStateOf(initialMode) }
@@ -416,6 +422,7 @@ private fun QuickInputOverlay(
                 CurrencyPickerContent(
                     title = if (pickingFrom) "Left currency" else "Right currency",
                     selectedCode = if (pickingFrom) leftInfo.code else rightInfo.code,
+                    recentCodes = recentCodes,
                     onSelect = { selected ->
                         scope.launch {
                             if (pickingFrom) {
@@ -469,7 +476,29 @@ private fun QuickInputOverlay(
                         updatedAtMillis = updatedAtMillis,
                         isFallback = isFallback,
                     ),
+                    isRefreshing = isRefreshing,
                     focusTriggerKey = launchNonce,
+                    onRefreshRates = {
+                        if (!isRefreshing) {
+                            scope.launch {
+                                isRefreshing = true
+                                val outcome = ratesRepo.refresh(force = true)
+                                when (outcome) {
+                                    is RefreshOutcome.Updated -> {
+                                        onUpdateWidget()
+                                        onShowToast("Exchange rates updated")
+                                    }
+                                    is RefreshOutcome.SkippedFresh -> {
+                                        onShowToast("Rates are up to date")
+                                    }
+                                    is RefreshOutcome.Failed -> {
+                                        onShowToast("Offline — using cached rates")
+                                    }
+                                }
+                                isRefreshing = false
+                            }
+                        }
+                    },
                     onFocusSide = { side -> switchEditingSide(side) },
                     onFieldChange = { side, next ->
                         if (editingSide != side) {
@@ -541,7 +570,9 @@ private fun BidirectionalAmountSheetContent(
     evaluatedPreview: String?,
     unitRate: String?,
     statusText: String,
+    isRefreshing: Boolean,
     focusTriggerKey: Int,
+    onRefreshRates: () -> Unit,
     onFocusSide: (ActiveSide) -> Unit,
     onFieldChange: (ActiveSide, TextFieldValue) -> Unit,
     onClearActive: () -> Unit,
@@ -669,15 +700,35 @@ private fun BidirectionalAmountSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 4.dp),
-            )
+                    .clickable(enabled = !isRefreshing, onClick = onRefreshRates)
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_refresh),
+                        contentDescription = stringResource(R.string.cd_refresh_rates),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isRefreshing) "Refreshing rates…" else statusText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
             Spacer(modifier = Modifier.width(8.dp))
 
@@ -729,9 +780,31 @@ private fun SheetCurrencyCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val pillColor = if (containerColor.luminance() > 0.5f) {
+                    Color.White.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                }
+                val amountSp = CurrencyFormatter.adaptiveFontSp(
+                    textLength = field.text.length,
+                    maxSp = 28f,
+                    minSp = 17f,
+                    shrinkStartChars = 7,
+                    stepChars = 2,
+                    stepSp = 2.5f,
+                ).sp
+                val symbolSp = CurrencyFormatter.adaptiveFontSp(
+                    textLength = field.text.length,
+                    maxSp = 22f,
+                    minSp = 15f,
+                    shrinkStartChars = 7,
+                    stepChars = 2,
+                    stepSp = 2f,
+                ).sp
+
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                    color = pillColor,
                     modifier = Modifier.clickable(onClick = onPickCurrency),
                 ) {
                     Row(
@@ -760,7 +833,7 @@ private fun SheetCurrencyCard(
 
                 Text(
                     text = info.symbol,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = symbolSp),
                     color = contentColor.copy(alpha = 0.72f),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -770,6 +843,7 @@ private fun SheetCurrencyCard(
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = amountSp,
                         color = contentColor,
                         fontWeight = FontWeight.Bold,
                     ),
@@ -792,6 +866,7 @@ private fun SheetCurrencyCard(
                             Text(
                                 text = "0",
                                 style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = amountSp,
                                     color = contentColor.copy(alpha = 0.38f),
                                     fontWeight = FontWeight.Bold,
                                 ),

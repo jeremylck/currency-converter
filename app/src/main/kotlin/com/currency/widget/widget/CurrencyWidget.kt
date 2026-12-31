@@ -1,5 +1,6 @@
 package com.currency.widget.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -22,6 +23,7 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -51,7 +53,7 @@ import com.currency.widget.domain.CurrencyFormatter
 import com.currency.widget.domain.CurrencyInfo
 import java.math.BigDecimal
 
-class CurrencyWidget : GlanceAppWidget() {
+open class CurrencyWidget : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Exact
 
@@ -77,6 +79,28 @@ class CurrencyWidget : GlanceAppWidget() {
                 )
             }
         }
+    }
+}
+
+class CurrencyDetailedWidget : CurrencyWidget()
+
+suspend fun updateAllCurrencyWidgets(context: Context) {
+    CurrencyWidget().updateAll(context)
+    CurrencyDetailedWidget().updateAll(context)
+}
+
+suspend fun updateCurrencyWidgetById(context: Context, appWidgetId: Int) {
+    val updated = runCatching {
+        val gid = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
+        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)?.provider
+        if (provider?.className == CurrencyWidgetDetailedReceiver::class.java.name) {
+            CurrencyDetailedWidget().update(context, gid)
+        } else {
+            CurrencyWidget().update(context, gid)
+        }
+    }.isSuccess
+    if (!updated) {
+        updateAllCurrencyWidgets(context)
     }
 }
 
@@ -276,12 +300,12 @@ private fun Compact2x1Layout(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
-            .cornerRadius(22.dp)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .cornerRadius(28.dp)
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val equalsWidthDp = 12f
-        val availableTextDp = (((widgetWidthDp - 16f - equalsWidthDp) / 2f) - 12f - 2f).coerceAtLeast(34f)
+        val availableTextDp = (((widgetWidthDp - 24f - equalsWidthDp) / 2f) - 12f - 2f).coerceAtLeast(32f)
         val leftText = "${leftInfo.flag} $leftDisplay"
         val rightText = "${rightInfo.flag} $rightDisplay"
         val leftSp = CurrencyFormatter.fitFontSp(
@@ -304,7 +328,7 @@ private fun Compact2x1Layout(
                 .defaultWeight()
                 .fillMaxHeight()
                 .background(leftBg)
-                .cornerRadius(14.dp)
+                .cornerRadius(16.dp)
                 .padding(horizontal = 6.dp)
                 .clickable(
                     actionStartActivity(
@@ -344,7 +368,7 @@ private fun Compact2x1Layout(
                 .defaultWeight()
                 .fillMaxHeight()
                 .background(rightBg)
-                .cornerRadius(14.dp)
+                .cornerRadius(16.dp)
                 .padding(horizontal = 6.dp)
                 .clickable(
                     actionStartActivity(
@@ -381,17 +405,16 @@ private fun WideStrip1RowLayout(
     isWide4Col: Boolean,
 ) {
     val maxSp = if (isWide4Col) 22f else 18f
-    val outerPadHDp = if (isWide4Col) 12f else 10f
-    val outerPadVDp = if (isWide4Col) 10f else 8f
-    val effectiveMaxSp = maxSp.coerceAtMost(((widgetHeightDp - (outerPadVDp * 2f) - 24f) * 0.45f).coerceAtLeast(13f))
+    val outerPadDp = 12f
+    val effectiveMaxSp = maxSp.coerceAtMost(((widgetHeightDp - (outerPadDp * 2f) - 24f) * 0.45f).coerceAtLeast(13f))
     val minSp = 9.5f
-    val pillHorizontalPadDp = if (isWide4Col) 10f else 8f
+    val pillHorizontalPadDp = 10f
     val pillHorizontalPad = pillHorizontalPadDp.dp
     val labelSp = if (isWide4Col) 12.sp else 11.sp
     val centerEqualsDp = if (isWide4Col) 16f else 14f
 
     val availableTextDp = (
-        ((widgetWidthDp - (outerPadHDp * 2f) - centerEqualsDp) / 2f) - (pillHorizontalPadDp * 2f) - 4f
+        ((widgetWidthDp - (outerPadDp * 2f) - centerEqualsDp) / 2f) - (pillHorizontalPadDp * 2f) - 4f
     ).coerceAtLeast(40f)
 
     val leftSp = CurrencyFormatter.fitFontSp(
@@ -419,7 +442,7 @@ private fun WideStrip1RowLayout(
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
             .cornerRadius(28.dp)
-            .padding(horizontal = outerPadHDp.dp, vertical = outerPadVDp.dp),
+            .padding(outerPadDp.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Left card: centered currency label + full-width number (tap to edit left)
@@ -548,7 +571,7 @@ private fun Compact2x2Layout(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
-            .cornerRadius(26.dp)
+            .cornerRadius(28.dp)
             .padding(12.dp),
     ) {
         // Top tonal card
@@ -727,8 +750,8 @@ private fun WideSplitLayout(
     unitRate: String?,
     statusText: String,
 ) {
-    val centerEqualsDp = 18f
-    val availableTextDp = (((widgetWidthDp - 28f - centerEqualsDp) / 2f) - 24f - 4f).coerceAtLeast(62f)
+    val centerEqualsDp = 16f
+    val availableTextDp = (((widgetWidthDp - 24f - centerEqualsDp) / 2f) - 24f - 4f).coerceAtLeast(62f)
     val leftBg = if (leftActive) GlanceTheme.colors.secondaryContainer else GlanceTheme.colors.primaryContainer
     val leftFg = if (leftActive) GlanceTheme.colors.onSecondaryContainer else GlanceTheme.colors.onPrimaryContainer
     val rightBg = if (leftActive) GlanceTheme.colors.primaryContainer else GlanceTheme.colors.secondaryContainer
@@ -739,7 +762,7 @@ private fun WideSplitLayout(
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
             .cornerRadius(28.dp)
-            .padding(14.dp),
+            .padding(12.dp),
     ) {
         Row(
             modifier = GlanceModifier
@@ -920,7 +943,7 @@ private fun ExpandedStackedLayout(
     unitRate: String?,
     statusText: String,
 ) {
-    val availableTextDp = (widgetWidthDp - 32f - 28f - 106f).coerceAtLeast(80f)
+    val availableTextDp = (widgetWidthDp - 24f - 28f - 106f).coerceAtLeast(80f)
     val topBg = if (leftActive) GlanceTheme.colors.secondaryContainer else GlanceTheme.colors.primaryContainer
     val topFg = if (leftActive) GlanceTheme.colors.onSecondaryContainer else GlanceTheme.colors.onPrimaryContainer
     val bottomBg = if (leftActive) GlanceTheme.colors.primaryContainer else GlanceTheme.colors.secondaryContainer
@@ -931,7 +954,7 @@ private fun ExpandedStackedLayout(
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
             .cornerRadius(28.dp)
-            .padding(16.dp),
+            .padding(12.dp),
     ) {
         // Top card
         Row(
@@ -939,7 +962,7 @@ private fun ExpandedStackedLayout(
                 .fillMaxWidth()
                 .defaultWeight()
                 .background(topBg)
-                .cornerRadius(18.dp)
+                .cornerRadius(16.dp)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1023,7 +1046,7 @@ private fun ExpandedStackedLayout(
                 .fillMaxWidth()
                 .defaultWeight()
                 .background(bottomBg)
-                .cornerRadius(18.dp)
+                .cornerRadius(16.dp)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

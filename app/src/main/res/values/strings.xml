@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Currency</string>
-    <string name="widget_description">Quickly convert currencies right from your home screen with Material You dynamic colors.</string>
+    <string name="widget_description">Compact 4×1 two-way currency converter strip. Resizable to any size.</string>
+    <string name="widget_detailed_label">Currency (With Rate)</string>
+    <string name="widget_detailed_description">4×2 currency converter with live exchange rate and sync time. Resizable to any size.</string>
     <string name="cd_swap_currencies">Swap currencies</string>
     <string name="cd_refresh_rates">Refresh exchange rates</string>
     <string name="cd_copy_result">Copy converted amount</string>

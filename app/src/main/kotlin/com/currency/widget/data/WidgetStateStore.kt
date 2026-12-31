@@ -46,6 +46,7 @@ data class AppConverterState(
     val rawInput: String,
     val favoritePairs: List<FavoritePair>,
     val fxMarkupPercent: Double = 0.0,
+    val recentCurrencies: List<String> = emptyList(),
 )
 
 class WidgetStateStore private constructor(private val appContext: Context) {
@@ -79,6 +80,11 @@ class WidgetStateStore private constructor(private val appContext: Context) {
             .map { prefs -> readAppConverterState(prefs) }
             .distinctUntilChanged()
 
+    fun observeRecentCurrencies(): Flow<List<String>> =
+        appContext.widgetStateDataStore.data
+            .map { prefs -> readRecentCurrencies(prefs) }
+            .distinctUntilChanged()
+
     suspend fun setAmount(
         widgetId: Int?,
         rawAmount: String,
@@ -110,6 +116,7 @@ class WidgetStateStore private constructor(private val appContext: Context) {
             if (!prefs.contains(amountKey(prefix))) {
                 prefs[amountKey(prefix)] = current.rawAmount
             }
+            recordRecentInPrefs(prefs, normalized)
         }
     }
 
@@ -129,6 +136,7 @@ class WidgetStateStore private constructor(private val appContext: Context) {
             if (!prefs.contains(amountKey(prefix))) {
                 prefs[amountKey(prefix)] = current.rawAmount
             }
+            recordRecentInPrefs(prefs, normalized)
         }
     }
 
@@ -187,6 +195,7 @@ class WidgetStateStore private constructor(private val appContext: Context) {
                 }
             }
             writeAppCurrencies(prefs, list)
+            recordRecentInPrefs(prefs, normalized)
         }
     }
 
@@ -198,6 +207,7 @@ class WidgetStateStore private constructor(private val appContext: Context) {
             if (normalized in current.currencies) return@edit
             val next = current.currencies + normalized
             writeAppCurrencies(prefs, next)
+            recordRecentInPrefs(prefs, normalized)
         }
     }
 
@@ -326,6 +336,7 @@ class WidgetStateStore private constructor(private val appContext: Context) {
         }
 
         val fxMarkup = prefs[APP_FX_MARKUP_KEY] ?: 0.0
+        val recents = readRecentCurrencies(prefs)
 
         return AppConverterState(
             currencies = currencies,
@@ -333,7 +344,28 @@ class WidgetStateStore private constructor(private val appContext: Context) {
             rawInput = rawInput,
             favoritePairs = favorites,
             fxMarkupPercent = fxMarkup,
+            recentCurrencies = recents,
         )
+    }
+
+    private fun readRecentCurrencies(prefs: Preferences): List<String> {
+        val raw = prefs[APP_RECENT_CURRENCIES_KEY].orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(',')
+            .map { it.trim().uppercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_RECENT_CURRENCIES)
+    }
+
+    private fun recordRecentInPrefs(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        code: String,
+    ) {
+        if (code.isBlank()) return
+        val existing = readRecentCurrencies(prefs)
+        val updated = (listOf(code) + existing.filterNot { it == code }).take(MAX_RECENT_CURRENCIES)
+        prefs[APP_RECENT_CURRENCIES_KEY] = updated.joinToString(",")
     }
 
     private fun writeAppCurrencies(
@@ -393,12 +425,14 @@ class WidgetStateStore private constructor(private val appContext: Context) {
         private const val DEFAULT_AMOUNT = "100"
         const val MAX_APP_CURRENCIES = 6
         private const val MAX_FAVORITE_PAIRS = 8
+        private const val MAX_RECENT_CURRENCIES = 4
 
         private val APP_CURRENCIES_KEY = stringPreferencesKey("app_currencies")
         private val APP_ACTIVE_CODE_KEY = stringPreferencesKey("app_active_code")
         private val APP_RAW_INPUT_KEY = stringPreferencesKey("app_raw_input")
         private val APP_FAVORITES_KEY = stringPreferencesKey("app_favorites")
         private val APP_FX_MARKUP_KEY = doublePreferencesKey("app_fx_markup")
+        private val APP_RECENT_CURRENCIES_KEY = stringPreferencesKey("app_recent_currencies")
 
         @Volatile
         private var instance: WidgetStateStore? = null

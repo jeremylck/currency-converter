@@ -71,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -80,11 +81,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -106,8 +106,10 @@ import com.currency.widget.ui.components.CurrencyPickerContent
 import com.currency.widget.ui.components.MathOperatorBar
 import com.currency.widget.ui.components.formatPercentShort
 import com.currency.widget.ui.theme.CurrencyTheme
-import com.currency.widget.widget.CurrencyWidget
+import com.currency.widget.widget.CurrencyWidgetDetailedReceiver
 import com.currency.widget.widget.CurrencyWidgetReceiver
+import com.currency.widget.widget.updateAllCurrencyWidgets
+import com.currency.widget.widget.updateCurrencyWidgetById
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -204,9 +206,11 @@ private fun CurrencyCompanionScreen(
 
     var isRefreshing by remember { mutableStateOf(false) }
     var pickerTarget by remember { mutableStateOf<AppPickerTarget?>(null) }
+    var showAddWidgetSheet by remember { mutableStateOf(false) }
     var flipUnitRate by remember { mutableStateOf(false) }
     var showMarkupPicker by remember { mutableStateOf(false) }
     var saveInputJob by remember { mutableStateOf<Job?>(null) }
+    val appVersionName = remember(context) { resolveAppVersionName(context) }
 
     // Derive activeCode directly from appState so swaps update both slot currencies and active highlight in one atomic frame (no color flash)
     val activeCode = appState.activeCurrencyCode
@@ -242,7 +246,7 @@ private fun CurrencyCompanionScreen(
     LaunchedEffect(Unit) {
         val outcome = ratesRepo.refresh(force = false)
         if (outcome is RefreshOutcome.Updated) {
-            CurrencyWidget().updateAll(context)
+            updateAllCurrencyWidgets(context)
         }
     }
 
@@ -324,7 +328,7 @@ private fun CurrencyCompanionScreen(
             isRefreshing = true
             when (val outcome = ratesRepo.refresh(force = true)) {
                 is RefreshOutcome.Updated -> {
-                    CurrencyWidget().updateAll(context)
+                    updateAllCurrencyWidgets(context)
                     snackbarHostState.showSnackbar("Exchange rates updated")
                 }
                 is RefreshOutcome.SkippedFresh -> {
@@ -349,9 +353,14 @@ private fun CurrencyCompanionScreen(
         }
     }
 
-    fun requestPinWidget() {
+    fun requestPinWidget(detailed: Boolean) {
         val appWidgetManager = AppWidgetManager.getInstance(context)
-        val provider = ComponentName(context, CurrencyWidgetReceiver::class.java)
+        val receiverClass = if (detailed) {
+            CurrencyWidgetDetailedReceiver::class.java
+        } else {
+            CurrencyWidgetReceiver::class.java
+        }
+        val provider = ComponentName(context, receiverClass)
         if (appWidgetManager.isRequestPinAppWidgetSupported) {
             val accepted = appWidgetManager.requestPinAppWidget(provider, null, null)
             scope.launch {
@@ -369,13 +378,7 @@ private fun CurrencyCompanionScreen(
     }
 
     suspend fun updateSingleWidget(widgetId: Int) {
-        val widget = CurrencyWidget()
-        runCatching {
-            val gid = GlanceAppWidgetManager(context).getGlanceIdBy(widgetId)
-            widget.update(context, gid)
-        }.onFailure {
-            widget.updateAll(context)
-        }
+        updateCurrencyWidgetById(context, widgetId)
     }
 
     Scaffold(
@@ -453,7 +456,7 @@ private fun CurrencyCompanionScreen(
                 }
                 MainTab.WIDGETS -> {
                     ExtendedFloatingActionButton(
-                        onClick = { requestPinWidget() },
+                        onClick = { showAddWidgetSheet = true },
                         expanded = widgetsScroll.value < 60,
                         icon = {
                             Icon(
@@ -656,15 +659,15 @@ private fun CurrencyCompanionScreen(
                             }
                             val formattedCopy = converted?.let { CurrencyFormatter.formatConverted(it, info) } ?: ""
 
-                            val containerColor = when {
-                                isActive -> MaterialTheme.colorScheme.secondaryContainer
-                                index % 2 == 1 -> MaterialTheme.colorScheme.primaryContainer
-                                else -> MaterialTheme.colorScheme.tertiaryContainer
+                            val containerColor = if (isActive) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
                             }
-                            val contentColor = when {
-                                isActive -> MaterialTheme.colorScheme.onSecondaryContainer
-                                index % 2 == 1 -> MaterialTheme.colorScheme.onPrimaryContainer
-                                else -> MaterialTheme.colorScheme.onTertiaryContainer
+                            val contentColor = if (isActive) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
                             }
 
                             CompanionCurrencyCard(
@@ -818,6 +821,45 @@ private fun CurrencyCompanionScreen(
                         }
                     }
 
+                    // Quiet heads-up only when rates are offline defaults or older than 24h
+                    val isRatesStaleOrOffline = rates.isFallback ||
+                        rates.updatedAtMillis <= 0L ||
+                        (System.currentTimeMillis() - rates.updatedAtMillis) > STALE_RATES_THRESHOLD_MILLIS
+                    if (isRatesStaleOrOffline) {
+                        val staleText = if (rates.isFallback || rates.updatedAtMillis <= 0L) {
+                            "Offline defaults · Tap to refresh"
+                        } else {
+                            "${CurrencyFormatter.formatRelativeTime(rates.updatedAtMillis)} · Tap to refresh"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isRefreshing) { triggerManualRefresh() },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_refresh),
+                                    contentDescription = stringResource(R.string.cd_refresh_rates),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isRefreshing) "Refreshing exchange rates…" else staleText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
                     // Clearance so the Extended FAB never covers scroll content
                     Spacer(modifier = Modifier.height(84.dp))
                 }
@@ -923,12 +965,22 @@ private fun CurrencyCompanionScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Tap either side on your home screen widget to edit that currency immediately, or swap currencies right from the floating input sheet. Adapts cleanly across 2×1, 2×2, 4×1, 4×2, and 4×3 sizes.",
+                                text = "Tap either side on your home screen widget to edit that currency immediately, or swap currencies right from the floating input sheet. Available in compact 4×1 and detailed 4×2 presets, and resizable across 2×1, 3×1, 4×1, 2×2, 4×2, and 4×3 sizes.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
+
+                    Text(
+                        text = "Currency v$appVersionName",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                    )
 
                     // Clearance for the Extended FAB
                     Spacer(modifier = Modifier.height(84.dp))
@@ -962,6 +1014,7 @@ private fun CurrencyCompanionScreen(
             CurrencyPickerContent(
                 title = pickerTitle,
                 selectedCode = selectedCode,
+                recentCodes = appState.recentCurrencies,
                 onSelect = { selected ->
                     scope.launch {
                         when (activeTarget) {
@@ -989,6 +1042,93 @@ private fun CurrencyCompanionScreen(
                     .padding(horizontal = 16.dp)
                     .heightIn(max = 520.dp),
             )
+        }
+    }
+
+    if (showAddWidgetSheet) {
+        val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAddWidgetSheet = false },
+            sheetState = addSheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Add home screen widget",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Choose a starting size. Both widgets can be freely resized after placing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                showAddWidgetSheet = false
+                                requestPinWidget(detailed = false)
+                            },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Compact (4×1)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "Clean two-card strip · Default",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                showAddWidgetSheet = false
+                                requestPinWidget(detailed = true)
+                            },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Detailed (4×2)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Shows live rate & sync time",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1037,26 +1177,13 @@ private fun CompanionCurrencyCard(
                     flag = info.flag,
                     code = info.code,
                     name = info.name,
+                    containerColor = containerColor,
                     contentColor = contentColor,
                     onClick = onPickCurrency,
                     modifier = Modifier.weight(1f, fill = false),
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isActive && field.text.isNotEmpty()) {
-                        IconButton(
-                            onClick = onClear,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = "Clear amount",
-                                tint = contentColor,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-
                     IconButton(
                         onClick = onCopy,
                         modifier = Modifier.size(34.dp),
@@ -1075,10 +1202,10 @@ private fun CompanionCurrencyCard(
                             modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_close),
+                                painter = painterResource(R.drawable.ic_remove),
                                 contentDescription = "Remove currency",
                                 tint = contentColor.copy(alpha = 0.72f),
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -1087,10 +1214,30 @@ private fun CompanionCurrencyCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            val amountSp = CurrencyFormatter.adaptiveFontSp(
+                textLength = field.text.length,
+                maxSp = 36f,
+                minSp = 20f,
+                shrinkStartChars = 8,
+                stepChars = 2,
+                stepSp = 3f,
+            ).sp
+            val symbolSp = CurrencyFormatter.adaptiveFontSp(
+                textLength = field.text.length,
+                maxSp = 28f,
+                minSp = 18f,
+                shrinkStartChars = 8,
+                stepChars = 2,
+                stepSp = 2.5f,
+            ).sp
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = info.symbol,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = symbolSp),
                     color = contentColor.copy(alpha = 0.72f),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1099,6 +1246,7 @@ private fun CompanionCurrencyCard(
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = amountSp,
                         color = contentColor,
                         fontWeight = FontWeight.Bold,
                     ),
@@ -1109,7 +1257,7 @@ private fun CompanionCurrencyCard(
                     ),
                     keyboardActions = KeyboardActions(onDone = { onDone() }),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .focusRequester(focusRequester)
                         .onFocusChanged { state ->
                             if (state.isFocused) {
@@ -1121,6 +1269,7 @@ private fun CompanionCurrencyCard(
                             Text(
                                 text = "0",
                                 style = MaterialTheme.typography.displaySmall.copy(
+                                    fontSize = amountSp,
                                     color = contentColor.copy(alpha = 0.35f),
                                     fontWeight = FontWeight.Bold,
                                 ),
@@ -1129,6 +1278,19 @@ private fun CompanionCurrencyCard(
                         innerTextField()
                     },
                 )
+                if (isActive && field.text.isNotEmpty()) {
+                    IconButton(
+                        onClick = onClear,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = "Clear amount",
+                            tint = contentColor.copy(alpha = 0.78f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
 
             if (evaluatedPreview != null) {
@@ -1156,13 +1318,19 @@ private fun CurrencyPill(
     flag: String,
     code: String,
     name: String,
+    containerColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pillColor = if (containerColor.luminance() > 0.5f) {
+        Color.White.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+    }
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        color = pillColor,
         modifier = modifier.clickable(onClick = onClick),
     ) {
         Row(
@@ -1197,8 +1365,17 @@ private fun CurrencyPill(
     }
 }
 
+private const val STALE_RATES_THRESHOLD_MILLIS = 24L * 60L * 60L * 1000L
+
+private fun resolveAppVersionName(context: Context): String {
+    return runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull().orEmpty().ifBlank { "1.4" }
+}
+
 private fun queryPlacedWidgetIds(context: Context): List<Int> {
     val manager = AppWidgetManager.getInstance(context)
-    val provider = ComponentName(context, CurrencyWidgetReceiver::class.java)
-    return manager.getAppWidgetIds(provider).toList()
+    val compactIds = manager.getAppWidgetIds(ComponentName(context, CurrencyWidgetReceiver::class.java)).toList()
+    val detailedIds = manager.getAppWidgetIds(ComponentName(context, CurrencyWidgetDetailedReceiver::class.java)).toList()
+    return (compactIds + detailedIds).distinct()
 }
